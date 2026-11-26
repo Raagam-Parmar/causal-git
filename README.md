@@ -40,7 +40,7 @@ No build step or server is required — open `index.html` directly in any modern
 
 ## LLM Disclosure
 
-This project's interactive visualizer (`index.html`), documentation (`README.md`), and GitLab CI configuration (`.gitlab-ci.yml`) were developed with the assistance of Large Language Models (LLMs).
+This project's interactive visualizer (`index.html`), documentation (`README.md`), and GitLab CI configuration (`.gitlab-ci.yml`) were developed with the assistance of Large Language Models (LLMs), Gemini 4 Neon Low to be precise.
 
 ## License
 
