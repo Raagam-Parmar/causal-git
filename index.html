@@ -1127,8 +1127,9 @@ function renderInspector() {
 }
 
 function renderDAG() {
-  // Always show all branches as swimlanes: threads, locks, and W_x / R_x for each var
+  // Always show init + all branches as dedicated swimlanes
   const lanes = [
+    "init",
     ...engine.threads,
     ...engine.locks,
     ...engine.vars.flatMap(v => [`W_${v}`, `R_${v}`]),
@@ -1150,7 +1151,6 @@ function renderDAG() {
   lanes.forEach((l, i) => {
     laneY[l] = padTop + i * rowSpacing;
   });
-  laneY["init"] = padTop + ((lanes.length - 1) * rowSpacing) / 2;
 
   const pos = {};
   for (const c of engine.commits) {
