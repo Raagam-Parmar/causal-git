@@ -1100,17 +1100,17 @@ function renderInspector() {
 }
 
 function renderDAG() {
-
-  const colSpacing = 128;
-  const rowSpacing = 82;
-  const padLeft = 90;
-  const padTop = 58;
   // Always show all branches as swimlanes: threads, locks, and W_x / R_x for each var
   const lanes = [
     ...engine.threads,
     ...engine.locks,
     ...engine.vars.flatMap(v => [`W_${v}`, `R_${v}`]),
   ];
+
+  const colSpacing = 155;
+  const rowSpacing = 115;
+  const padLeft = 95;
+  const padTop = 76;
 
   const maxCol = engine.commits.reduce((m, c) => Math.max(m, c.col), 0);
   const width = Math.max(dagScroll.clientWidth - 4, padLeft + (maxCol + 1) * colSpacing + 140);
