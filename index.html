@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Git Happens-Before Race Detector Visualizer</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --red: #f85149;
+      --orange: #d29922;
+      --purple: #bc8cff;
+      --cyan: #39c5cf;
+      --pink: #f778ba;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .title-group h1 {
+      font-size: 16px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-group h1 .badge {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      background: rgba(88, 166, 255, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .title-group p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons & Inputs */
+    button, select {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-family: var(--font-sans);
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    button:hover:not(:disabled), select:hover {
+      background: #293240;
+      border-color: #485361;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #fff;
+      font-weight: 500;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #388bfd;
+    }
+
+    button.danger {
+      background: rgba(248, 81, 73, 0.12);
+      border-color: rgba(248, 81, 73, 0.4);
+      color: #ff7b72;
+    }
+    button.danger:hover:not(:disabled) {
+      background: rgba(248, 81, 73, 0.22);
+    }
+
+    /* Controls Bar */
+    .controls-bar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .event-builder {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .control-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .op-btn {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 5px 10px;
+    }
+    .op-btn.acq { border-color: rgba(188, 140, 255, 0.5); color: var(--purple); }
+    .op-btn.rel { border-color: rgba(188, 140, 255, 0.5); color: var(--purple); }
+    .op-btn.read { border-color: rgba(57, 197, 207, 0.5); color: var(--cyan); }
+    .op-btn.write { border-color: rgba(210, 153, 34, 0.5); color: var(--orange); }
+    .op-btn.local { border-color: rgba(139, 148, 158, 0.5); color: var(--text); }
+
+    .divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 4px;
+    }
+
+    .scenario-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* Main Layout */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      min-height: 0;
+    }
+
+    /* Left: DAG Canvas */
+    .dag-panel {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-right: 1px solid var(--border);
+      position: relative;
+    }
+
+    .panel-header {
+      padding: 8px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .dag-hint {
+      font-weight: 400;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .dag-scroll {
+      flex: 1;
+      overflow: auto;
+      background: radial-gradient(circle at 1px 1px, #21262d 1px, transparent 0);
+      background-size: 24px 24px;
+      position: relative;
+    }
+
+    svg#dag-svg {
+      display: block;
+      min-width: 100%;
+      min-height: 100%;
+    }
+
+    .race-banner {
+      display: none;
+      background: rgba(248, 81, 73, 0.14);
+      border-top: 1px solid rgba(248, 81, 73, 0.5);
+      color: #ff7b72;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .race-banner.visible { display: flex; }
+
+    /* Commit Inspector Bar */
+    .inspector-bar {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 8px 14px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      min-height: 38px;
+    }
+    .inspector-bar code {
+      font-family: var(--font-mono);
+      background: var(--surface2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--accent);
+    }
+
+    /* Right: Vector Clocks + Git Log */
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg);
+    }
+
+    .vc-section {
+      border-bottom: 1px solid var(--border);
+      max-height: 42%;
+      display: flex;
+      flex-direction: column;
+      min-height: 140px;
+    }
+
+    .vc-table-wrap {
+      overflow: auto;
+      padding: 8px 12px;
+    }
+
+    table.vc-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    table.vc-table th, table.vc-table td {
+      padding: 5px 8px;
+      border-bottom: 1px solid #21262d;
+      text-align: center;
+    }
+
+    table.vc-table th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    table.vc-table td:first-child, table.vc-table th:first-child {
+      text-align: left;
+    }
+
+    .branch-pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+    }
+    .pill-thread { background: rgba(88, 166, 255, 0.16); color: var(--accent); border: 1px solid rgba(88, 166, 255, 0.4); }
+    .pill-lock   { background: rgba(188, 140, 255, 0.16); color: var(--purple); border: 1px solid rgba(188, 140, 255, 0.4); }
+    .pill-write  { background: rgba(210, 153, 34, 0.16); color: var(--orange); border: 1px solid rgba(210, 153, 34, 0.4); }
+    .pill-read   { background: rgba(57, 197, 207, 0.16); color: var(--cyan); border: 1px solid rgba(57, 197, 207, 0.4); }
+
+    .vc-changed {
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .log-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .git-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .log-entry {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    .log-entry.has-race {
+      border-color: rgba(248, 81, 73, 0.6);
+      background: rgba(248, 81, 73, 0.06);
+    }
+
+    .log-entry-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .log-cmd {
+      color: #c9d1d9;
+      margin: 2px 0;
+      line-height: 1.45;
+      word-break: break-all;
+    }
+    .log-cmd .prompt { color: var(--muted); user-select: none; }
+    .log-cmd .ok { color: var(--green); }
+    .log-cmd .fail { color: var(--red); font-weight: 700; }
+    .log-cmd .note { color: var(--muted); font-style: italic; }
+
+    /* SVG Animations */
+    @keyframes dashMove {
+      to { stroke-dashoffset: -24; }
+    }
+    .race-edge {
+      stroke-dasharray: 6 6;
+      animation: dashMove 1s linear infinite;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title-group">
+    <h1>
+      Git Happens-Before Race Detector
+      <span class="badge">VC(a) ≤ VC(b) ⇔ git merge-base --is-ancestor A B</span>
+    </h1>
+    <p>Interactive client-side Git DAG &amp; Vector Clock monitor — click any commit to highlight its causal past (ancestors).</p>
+  </div>
+  <div class="header-actions">
+    <button id="btn-add-thread">+ Thread</button>
+    <button id="btn-add-lock">+ Lock</button>
+    <button id="btn-add-var">+ Var</button>
+    <div class="divider"></div>
+    <button id="btn-undo" disabled>Undo</button>
+    <button id="btn-reset" class="danger">Reset</button>
+  </div>
+</header>
+
+<div class="controls-bar">
+  <div class="event-builder">
+    <span class="control-label">Emit Event:</span>
+    <select id="sel-thread" title="Thread"></select>
+    <button class="op-btn local" data-op="local">local</button>
+    <div class="divider"></div>
+    <select id="sel-lock" title="Lock"></select>
+    <button class="op-btn acq" data-op="acq">acq(L)</button>
+    <button class="op-btn rel" data-op="rel">rel(L)</button>
+    <div class="divider"></div>
+    <select id="sel-var" title="Variable"></select>
+    <button class="op-btn read" data-op="read">read(x)</button>
+    <button class="op-btn write" data-op="write">write(x)</button>
+  </div>
+
+  <div class="scenario-bar">
+    <span class="control-label">Presets:</span>
+    <select id="sel-scenario">
+      <option value="safe_lock">1. Safe Lock-Synchronized Access</option>
+      <option value="wr_race">2. Write–Read Data Race</option>
+      <option value="octopus_race">3. Concurrent Reads + Write Race (Octopus)</option>
+      <option value="octopus_safe">4. Synced Concurrent Reads + Write</option>
+      <option value="ww_race">5. Write–Write Data Race</option>
+    </select>
+    <button id="btn-step-scenario" class="primary">Step Next</button>
+    <button id="btn-run-scenario">Run All</button>
+  </div>
+</div>
+
+<main>
+  <section class="dag-panel">
+    <div class="panel-header">
+      <span>Git Commit DAG (Causal History)</span>
+      <span class="dag-hint">Click a commit to highlight ancestors &bull; Click empty space to clear</span>
+    </div>
+    <div class="dag-scroll" id="dag-scroll">
+      <svg id="dag-svg"></svg>
+    </div>
+    <div class="race-banner" id="race-banner"></div>
+    <div class="inspector-bar" id="inspector-bar">
+      <span style="color: var(--muted);">Select a commit node in the DAG to inspect its SHA, parents, and Vector Clock.</span>
+    </div>
+  </section>
+
+  <aside class="side-panel">
+    <div class="vc-section">
+      <div class="panel-header">
+        <span>Vector Clocks State</span>
+        <span id="step-counter" style="font-family: var(--font-mono); color: var(--accent);">Step 0</span>
+      </div>
+      <div class="vc-table-wrap">
+        <table class="vc-table" id="vc-table"></table>
+      </div>
+    </div>
+
+    <div class="log-section">
+      <div class="panel-header">
+        <span>Equivalent Git Commands</span>
+        <span id="race-count" style="font-family: var(--font-mono);">0 races</span>
+      </div>
+      <div class="git-log" id="git-log"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+// ============================================================================
+// Pure Client-Side Git + Vector Clock Happens-Before Engine
+// ============================================================================
+class GitHBEngine {
+  constructor() {
+    this.reset();
+  }
+
+  _hash(str) {
+    // Deterministic 7-char hex SHA-like hash for display
+    let h1 = 0xdeadbeef ^ str.length;
+    let h2 = 0x41c6ce57 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    return ((h1 >>> 0).toString(16).padStart(8, "0")).slice(0, 7);
+  }
+
+  _zeroVC() {
+    const vc = {};
+    for (const t of this.threads) vc[t] = 0;
+    return vc;
+  }
+
+  _maxVC(a, b) {
+    const out = {};
+    for (const t of this.threads) out[t] = Math.max(a[t] || 0, b[t] || 0);
+    return out;
+  }
+
+  _cloneVC(vc) {
+    return { ...vc };
+  }
+
+  reset(threads = ["T1", "T2"], locks = ["L1"], vars = ["x"]) {
+    this.threads = [...threads];
+    this.locks = [...locks];
+    this.vars = [...vars];
+    this.commits = [];
+    this.commitMap = new Map();
+    this.branches = {};
+    this.vcThreads = {};
+    this.vcLocks = {};
+    this.vcWrites = {};
+    this.vcReads = {};
+    this.events = [];
+    this.prevVCs = {};
+
+    const rootSha = this._hash("root-init-0");
+    const rootCommit = {
+      sha: rootSha,
+      parents: [],
+      message: "init (all clocks = 0)",
+      lane: "init",
+      op: "init",
+      target: null,
+      vc: this._zeroVC(),
+      races: [],
+      step: 0,
+      col: 0,
+    };
+    this.commits.push(rootCommit);
+    this.commitMap.set(rootSha, rootCommit);
+    this.rootSha = rootSha;
+
+    for (const t of this.threads) {
+      this.vcThreads[t] = this._zeroVC();
+      this.branches[t] = rootSha;
+    }
+    for (const l of this.locks) {
+      this.vcLocks[l] = this._zeroVC();
+      this.branches[l] = rootSha;
+    }
+    for (const v of this.vars) {
+      this.vcWrites[v] = this._zeroVC();
+      this.vcReads[v] = this._zeroVC();
+      this.branches[`W_${v}`] = rootSha;
+      this.branches[`R_${v}`] = rootSha;
+    }
+    this.prevVCs = this.getAllVCs();
+  }
+
+  addThread(name) {
+    if (!name || this.threads.includes(name)) return;
+    this.threads.push(name);
+    for (const d of [this.vcThreads, this.vcLocks, this.vcWrites, this.vcReads]) {
+      for (const k of Object.keys(d)) d[k][name] = 0;
+    }
+    this.vcThreads[name] = this._zeroVC();
+    this.branches[name] = this.rootSha;
+  }
+
+  addLock(name) {
+    if (!name || this.locks.includes(name)) return;
+    this.locks.push(name);
+    this.vcLocks[name] = this._zeroVC();
+    this.branches[name] = this.rootSha;
+  }
+
+  addVar(name) {
+    if (!name || this.vars.includes(name)) return;
+    this.vars.push(name);
+    this.vcWrites[name] = this._zeroVC();
+    this.vcReads[name] = this._zeroVC();
+    this.branches[`W_${name}`] = this.rootSha;
+    this.branches[`R_${name}`] = this.rootSha;
+  }
+
+  // Exact graph reachability: git merge-base --is-ancestor anc desc
+  isAncestor(ancSha, descSha) {
+    if (ancSha === descSha) return true;
+    const visited = new Set([descSha]);
+    const stack = [descSha];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      const node = this.commitMap.get(cur);
+      if (!node) continue;
+      for (const p of node.parents) {
+        if (p === ancSha) return true;
+        if (!visited.has(p)) {
+          visited.add(p);
+          stack.push(p);
+        }
+      }
+    }
+    return false;
+  }
+
+  getAncestors(sha) {
+    const visited = new Set([sha]);
+    const stack = [sha];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      const node = this.commitMap.get(cur);
+      if (!node) continue;
+      for (const p of node.parents) {
+        if (!visited.has(p)) {
+          visited.add(p);
+          stack.push(p);
+        }
+      }
+    }
+    return visited;
+  }
+
+  _addCommit({ parents, message, lane, op, target, vc, races, step }) {
+    const idx = this.commits.length;
+    const sha = this._hash(`${idx}-${lane}-${message}-${parents.join(",")}`);
+    const maxParentCol = parents.reduce((m, p) => Math.max(m, (this.commitMap.get(p)?.col ?? 0)), 0);
+    const commit = {
+      sha,
+      parents,
+      message,
+      lane,
+      op,
+      target,
+      vc: this._cloneVC(vc),
+      races: [...races],
+      step,
+      col: maxParentCol + 1,
+    };
+    this.commits.push(commit);
+    this.commitMap.set(sha, commit);
+    return commit;
+  }
+
+  getAllVCs() {
+    const res = {};
+    for (const t of this.threads) res[t] = this._cloneVC(this.vcThreads[t]);
+    for (const l of this.locks) res[l] = this._cloneVC(this.vcLocks[l]);
+    for (const v of this.vars) {
+      res[`W_${v}`] = this._cloneVC(this.vcWrites[v]);
+      res[`R_${v}`] = this._cloneVC(this.vcReads[v]);
+    }
+    return res;
+  }
+
+  applyEvent(thread, op, target = null) {
+    this.prevVCs = this.getAllVCs();
+    const step = this.events.length + 1;
+    const cmds = [];
+    const races = [];
+
+    // Rule 1: Thread i increments its own entry of VC_i
+    this.vcThreads[thread][thread] += 1;
+    let eventCommit = null;
+
+    if (op === "local") {
+      const msg = `${thread}: local`;
+      cmds.push({ cmd: `git checkout ${thread}`, rc: 0 });
+      cmds.push({ cmd: `git commit --allow-empty -m "${msg}"`, rc: 0 });
+      eventCommit = this._addCommit({
+        parents: [this.branches[thread]],
+        message: msg,
+        lane: thread,
+        op,
+        target: null,
+        vc: this.vcThreads[thread],
+        races,
+        step,
+      });
+      this.branches[thread] = eventCommit.sha;
+    } else if (op === "acq") {
+      // Rule 2: VC_i := max(VC_i, VC_l)
+      this.vcThreads[thread] = this._maxVC(this.vcThreads[thread], this.vcLocks[target]);
+      const msg = `${thread}: acq(${target})`;
+      cmds.push({ cmd: `git checkout ${thread}`, rc: 0 });
+      const alreadyAnc = this.isAncestor(this.branches[target], this.branches[thread]);
+      if (alreadyAnc) {
+        cmds.push({
+          cmd: `git commit --allow-empty -m "${msg}"`,
+          rc: 0,
+          note: `${target} already in ${thread}'s history`,
+        });
+        eventCommit = this._addCommit({
+          parents: [this.branches[thread]],
+          message: msg,
+          lane: thread,
+          op,
+          target,
+          vc: this.vcThreads[thread],
+          races,
+          step,
+        });
+      } else {
+        cmds.push({
+          cmd: `git merge --no-ff ${target} -m "${msg}"`,
+          rc: 0,
+          note: `Import ${target}'s history into ${thread}`,
+        });
+        eventCommit = this._addCommit({
+          parents: [this.branches[thread], this.branches[target]],
+          message: msg,
+          lane: thread,
+          op,
+          target,
+          vc: this.vcThreads[thread],
+          races,
+          step,
+        });
+      }
+      this.branches[thread] = eventCommit.sha;
+    } else if (op === "rel") {
+      // Rule 4: VC_l := VC_i
+      this.vcLocks[target] = this._cloneVC(this.vcThreads[thread]);
+      const msg = `${thread}: rel(${target})`;
+      cmds.push({ cmd: `git checkout ${thread}`, rc: 0 });
+      cmds.push({ cmd: `git commit --allow-empty -m "${msg}"`, rc: 0 });
+      eventCommit = this._addCommit({
+        parents: [this.branches[thread]],
+        message: msg,
+        lane: thread,
+        op,
+        target,
+        vc: this.vcThreads[thread],
+        races,
+        step,
+      });
+      this.branches[thread] = eventCommit.sha;
+
+      const ffOk = this.isAncestor(this.branches[target], this.branches[thread]);
+      cmds.push({ cmd: `git checkout ${target}`, rc: 0 });
+      if (ffOk) {
+        cmds.push({
+          cmd: `git merge --ff-only ${thread}`,
+          rc: 0,
+          note: `Fast-forward ${target} → ${thread}`,
+        });
+      } else {
+        cmds.push({
+          cmd: `git reset --hard ${thread}`,
+          rc: 0,
+          note: `Set ${target} := ${thread}`,
+        });
+      }
+      this.branches[target] = eventCommit.sha;
+    } else if (op === "read") {
+      const wBranch = `W_${target}`;
+      const rBranch = `R_${target}`;
+      const msg = `${thread}: read(${target})`;
+      cmds.push({ cmd: `git checkout ${thread}`, rc: 0 });
+      cmds.push({ cmd: `git commit --allow-empty -m "${msg}"`, rc: 0 });
+
+      eventCommit = this._addCommit({
+        parents: [this.branches[thread]],
+        message: msg,
+        lane: thread,
+        op,
+        target,
+        vc: this.vcThreads[thread],
+        races: [],
+        step,
+      });
+      this.branches[thread] = eventCommit.sha;
+
+      // Rule 5 check: W_x <= T_i
+      const wOk = this.isAncestor(this.branches[wBranch], this.branches[thread]);
+      cmds.push({
+        cmd: `git merge-base --is-ancestor ${wBranch} ${thread}`,
+        rc: wOk ? 0 : 1,
+        note: wOk ? `SAFE (${wBranch} ≤ ${thread})` : `WRITE–READ RACE!`,
+      });
+      if (!wOk) {
+        races.push({
+          type: "Write–Read Race",
+          var: target,
+          conflictBranch: wBranch,
+          conflictSha: this.branches[wBranch],
+          detail: `${wBranch} (${this.branches[wBranch]}) is NOT an ancestor of ${thread} (${eventCommit.sha})`,
+        });
+        eventCommit.races = [...races];
+      }
+
+      // Rule 5 update: VC_rx := max(VC_rx, VC(e))
+      this.vcReads[target] = this._maxVC(this.vcReads[target], this.vcThreads[thread]);
+      const tInR = this.isAncestor(this.branches[thread], this.branches[rBranch]);
+      const rInT = this.isAncestor(this.branches[rBranch], this.branches[thread]);
+      cmds.push({ cmd: `git checkout ${rBranch}`, rc: 0 });
+      if (tInR) {
+        cmds.push({ cmd: `git merge ${thread}`, rc: 0, note: "Already up to date" });
+      } else if (rInT) {
+        cmds.push({
+          cmd: `git merge --ff-only ${thread}`,
+          rc: 0,
+          note: `Fast-forward ${rBranch} → ${thread}`,
+        });
+        this.branches[rBranch] = eventCommit.sha;
+      } else {
+        cmds.push({
+          cmd: `git merge --no-ff ${thread} -m "${rBranch}: join ${thread}"`,
+          rc: 0,
+          note: `Join concurrent read into ${rBranch}`,
+        });
+        const rMerge = this._addCommit({
+          parents: [this.branches[rBranch], this.branches[thread]],
+          message: `${rBranch} ⊔ ${thread}`,
+          lane: rBranch,
+          op: "merge_read",
+          target,
+          vc: this.vcReads[target],
+          races: [],
+          step,
+        });
+        this.branches[rBranch] = rMerge.sha;
+      }
+    } else if (op === "write") {
+      const wBranch = `W_${target}`;
+      const rBranch = `R_${target}`;
+      const msg = `${thread}: write(${target})`;
+      cmds.push({ cmd: `git checkout ${thread}`, rc: 0 });
+      cmds.push({ cmd: `git commit --allow-empty -m "${msg}"`, rc: 0 });
+
+      eventCommit = this._addCommit({
+        parents: [this.branches[thread]],
+        message: msg,
+        lane: thread,
+        op,
+        target,
+        vc: this.vcThreads[thread],
+        races: [],
+        step,
+      });
+      this.branches[thread] = eventCommit.sha;
+
+      // Rule 6 check: W_x <= T_i AND R_x <= T_i (Octopus Ancestry Check)
+      const wOk = this.isAncestor(this.branches[wBranch], this.branches[thread]);
+      cmds.push({
+        cmd: `git merge-base --is-ancestor ${wBranch} ${thread}`,
+        rc: wOk ? 0 : 1,
+        note: wOk ? `SAFE (${wBranch} ≤ ${thread})` : `WRITE–WRITE RACE!`,
+      });
+      if (!wOk) {
+        races.push({
+          type: "Write–Write Race",
+          var: target,
+          conflictBranch: wBranch,
+          conflictSha: this.branches[wBranch],
+          detail: `${wBranch} (${this.branches[wBranch]}) is NOT an ancestor of ${thread} (${eventCommit.sha})`,
+        });
+      }
+
+      const rOk = this.isAncestor(this.branches[rBranch], this.branches[thread]);
+      cmds.push({
+        cmd: `git merge-base --is-ancestor ${rBranch} ${thread}`,
+        rc: rOk ? 0 : 1,
+        note: rOk ? `SAFE (${rBranch} ≤ ${thread})` : `READ–WRITE RACE!`,
+      });
+      if (!rOk) {
+        races.push({
+          type: "Read–Write Race",
+          var: target,
+          conflictBranch: rBranch,
+          conflictSha: this.branches[rBranch],
+          detail: `${rBranch} (${this.branches[rBranch]}) is NOT an ancestor of ${thread} (${eventCommit.sha})`,
+        });
+      }
+      eventCommit.races = [...races];
+
+      // Rule 6 update: VC_wx := max(VC_wx, VC(e))
+      this.vcWrites[target] = this._maxVC(this.vcWrites[target], this.vcThreads[thread]);
+      const wInT = this.isAncestor(this.branches[wBranch], this.branches[thread]);
+      cmds.push({ cmd: `git checkout ${wBranch}`, rc: 0 });
+      if (wInT) {
+        cmds.push({
+          cmd: `git merge --ff-only ${thread}`,
+          rc: 0,
+          note: `Fast-forward ${wBranch} → ${thread}`,
+        });
+        this.branches[wBranch] = eventCommit.sha;
+      } else {
+        cmds.push({
+          cmd: `git merge --no-ff ${thread} -m "${wBranch}: join ${thread}"`,
+          rc: 0,
+          note: `Join concurrent write into ${wBranch}`,
+        });
+        const wMerge = this._addCommit({
+          parents: [this.branches[wBranch], this.branches[thread]],
+          message: `${wBranch} ⊔ ${thread}`,
+          lane: wBranch,
+          op: "merge_write",
+          target,
+          vc: this.vcWrites[target],
+          races: [],
+          step,
+        });
+        this.branches[wBranch] = wMerge.sha;
+      }
+    }
+
+    const entry = {
+      step,
+      thread,
+      op,
+      target,
+      commitSha: eventCommit.sha,
+      cmds,
+      races,
+    };
+    this.events.push(entry);
+    return entry;
+  }
+}
+
+// ============================================================================
+// Preset Scenarios
+// ============================================================================
+const SCENARIOS = {
+  safe_lock: [
+    ["T1", "acq", "L1"],
+    ["T1", "write", "x"],
+    ["T1", "rel", "L1"],
+    ["T2", "acq", "L1"],
+    ["T2", "read", "x"],
+    ["T2", "rel", "L1"],
+  ],
+  wr_race: [
+    ["T1", "write", "x"],
+    ["T2", "read", "x"],
+  ],
+  octopus_race: [
+    ["T1", "read", "x"],
+    ["T2", "read", "x"],
+    ["T1", "write", "x"],
+  ],
+  octopus_safe: [
+    ["T1", "read", "x"],
+    ["T2", "read", "x"],
+    ["T2", "rel", "L1"],
+    ["T1", "acq", "L1"],
+    ["T1", "write", "x"],
+  ],
+  ww_race: [
+    ["T1", "write", "x"],
+    ["T2", "write", "x"],
+  ],
+};
+
+// ============================================================================
+// App State & UI Rendering
+// ============================================================================
+const engine = new GitHBEngine();
+let historyActions = []; // for Undo
+let selectedSha = null;
+let scenarioCursor = 0;
+let activeScenarioKey = "safe_lock";
+
+const selThread = document.getElementById("sel-thread");
+const selLock = document.getElementById("sel-lock");
+const selVar = document.getElementById("sel-var");
+const selScenario = document.getElementById("sel-scenario");
+const dagSvg = document.getElementById("dag-svg");
+const dagScroll = document.getElementById("dag-scroll");
+const vcTable = document.getElementById("vc-table");
+const gitLog = document.getElementById("git-log");
+const raceBanner = document.getElementById("race-banner");
+const inspectorBar = document.getElementById("inspector-bar");
+const stepCounter = document.getElementById("step-counter");
+const raceCountEl = document.getElementById("race-count");
+const btnUndo = document.getElementById("btn-undo");
+
+function syncSelectors() {
+  const curT = selThread.value || engine.threads[0];
+  const curL = selLock.value || engine.locks[0];
+  const curV = selVar.value || engine.vars[0];
+
+  selThread.innerHTML = engine.threads.map(t => `<option value="${t}">${t}</option>`).join("");
+  selLock.innerHTML = engine.locks.map(l => `<option value="${l}">${l}</option>`).join("");
+  selVar.innerHTML = engine.vars.map(v => `<option value="${v}">${v}</option>`).join("");
+
+  if (engine.threads.includes(curT)) selThread.value = curT;
+  if (engine.locks.includes(curL)) selLock.value = curL;
+  if (engine.vars.includes(curV)) selVar.value = curV;
+}
+
+function replayHistory() {
+  const threads = [...engine.threads];
+  const locks = [...engine.locks];
+  const vars = [...engine.vars];
+  engine.reset(threads, locks, vars);
+  for (const [t, op, target] of historyActions) {
+    engine.applyEvent(t, op, target);
+  }
+}
+
+function emitEvent(thread, op, target) {
+  historyActions.push([thread, op, target]);
+  engine.applyEvent(thread, op, target);
+  selectedSha = null;
+  renderAll();
+  // Auto-scroll DAG to right
+  dagScroll.scrollLeft = dagScroll.scrollWidth;
+  gitLog.scrollTop = gitLog.scrollHeight;
+}
+
+function pillClass(name) {
+  if (engine.threads.includes(name)) return "pill-thread";
+  if (engine.locks.includes(name)) return "pill-lock";
+  if (name.startsWith("W_")) return "pill-write";
+  if (name.startsWith("R_")) return "pill-read";
+  return "pill-thread";
+}
+
+function laneColor(lane) {
+  if (lane === "init") return "#8b949e";
+  if (lane.startsWith("R_")) return "#39c5cf";
+  if (lane.startsWith("W_")) return "#d29922";
+  const palette = ["#58a6ff", "#3fb950", "#f778ba", "#bc8cff", "#ffa657"];
+  const idx = engine.threads.indexOf(lane);
+  return palette[idx >= 0 ? idx % palette.length : 0];
+}
+
+function renderVCTable() {
+  const allVCs = engine.getAllVCs();
+  const prev = engine.prevVCs || {};
+  let html = `<thead><tr><th>Branch</th>${engine.threads.map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>`;
+  for (const [name, vc] of Object.entries(allVCs)) {
+    html += `<tr><td><span class="branch-pill ${pillClass(name)}">${name}</span></td>`;
+    for (const t of engine.threads) {
+      const val = vc[t] ?? 0;
+      const changed = prev[name] && prev[name][t] !== val;
+      html += `<td class="${changed ? "vc-changed" : ""}">${val}</td>`;
+    }
+    html += `</tr>`;
+  }
+  html += `</tbody>`;
+  vcTable.innerHTML = html;
+  stepCounter.textContent = `Step ${engine.events.length}`;
+}
+
+function renderGitLog() {
+  let totalRaces = 0;
+  if (engine.events.length === 0) {
+    gitLog.innerHTML = `<div style="color: var(--muted); padding: 6px;">No events yet. Emit an event above or step through a preset scenario.</div>`;
+    raceCountEl.textContent = "0 races";
+    raceCountEl.style.color = "var(--green)";
+    raceBanner.classList.remove("visible");
+    return;
+  }
+
+  let html = "";
+  for (const ev of engine.events) {
+    totalRaces += ev.races.length;
+    const hasRace = ev.races.length > 0;
+    const label = ev.target ? `${ev.thread}: ${ev.op}(${ev.target})` : `${ev.thread}: ${ev.op}`;
+    html += `<div class="log-entry ${hasRace ? "has-race" : ""}">`;
+    html += `<div class="log-entry-head"><span>#${ev.step} &nbsp; ${label}</span><span style="color: var(--muted); font-size: 11px;">${ev.commitSha}</span></div>`;
+    for (const c of ev.cmds) {
+      const status = c.rc === 0 ? `<span class="ok">✓</span>` : `<span class="fail">✗ exit 1</span>`;
+      const note = c.note ? ` <span class="note"># ${c.note}</span>` : "";
+      html += `<div class="log-cmd"><span class="prompt">$ </span>${c.cmd} ${status}${note}</div>`;
+    }
+    html += `</div>`;
+  }
+  gitLog.innerHTML = html;
+
+  raceCountEl.textContent = totalRaces === 1 ? "1 race" : `${totalRaces} races`;
+  raceCountEl.style.color = totalRaces > 0 ? "var(--red)" : "var(--green)";
+
+  const lastEv = engine.events[engine.events.length - 1];
+  if (lastEv && lastEv.races.length > 0) {
+    const msgs = lastEv.races.map(r => `⚠ ${r.type}: ${r.detail}`).join(" &nbsp;|&nbsp; ");
+    raceBanner.innerHTML = `<span>${msgs}</span>`;
+    raceBanner.classList.add("visible");
+  } else {
+    raceBanner.classList.remove("visible");
+  }
+}
+
+function renderInspector() {
+  if (!selectedSha) {
+    inspectorBar.innerHTML = `<span style="color: var(--muted);">Click any commit node in the DAG to highlight its causal past (ancestors) and inspect its Vector Clock.</span>`;
+    return;
+  }
+  const c = engine.commitMap.get(selectedSha);
+  if (!c) return;
+  const vcStr = "[" + engine.threads.map(t => `${t}:${c.vc[t] ?? 0}`).join(", ") + "]";
+  const parentsStr = c.parents.length ? c.parents.join(", ") : "none (root)";
+  inspectorBar.innerHTML = `
+    <div>
+      <code>${c.sha}</code> &nbsp;<strong>${c.message}</strong>
+      &nbsp;&bull;&nbsp; Parents: <code>${parentsStr}</code>
+      &nbsp;&bull;&nbsp; VC: <code>${vcStr}</code>
+    </div>
+    <button onclick="selectedSha=null; renderDAG(); renderInspector();">Clear Selection</button>
+  `;
+}
+
+function renderDAG() {
+  // Build ordered lanes: threads first, then any active R_x / W_x merge lanes
+  const lanes = [...engine.threads];
+  for (const c of engine.commits) {
+    if (c.lane !== "init" && !lanes.includes(c.lane)) {
+      lanes.push(c.lane);
+    }
+  }
+
+  const colSpacing = 128;
+  const rowSpacing = 82;
+  const padLeft = 90;
+  const padTop = 58;
+
+  const maxCol = engine.commits.reduce((m, c) => Math.max(m, c.col), 0);
+  const width = Math.max(dagScroll.clientWidth - 4, padLeft + (maxCol + 1) * colSpacing + 140);
+  const height = Math.max(dagScroll.clientHeight - 4, padTop + lanes.length * rowSpacing + 60);
+
+  dagSvg.setAttribute("width", width);
+  dagSvg.setAttribute("height", height);
+
+  const laneY = {};
+  lanes.forEach((l, i) => {
+    laneY[l] = padTop + i * rowSpacing;
+  });
+  laneY["init"] = padTop + ((lanes.length - 1) * rowSpacing) / 2;
+
+  const pos = {};
+  for (const c of engine.commits) {
+    pos[c.sha] = {
+      x: padLeft + c.col * colSpacing,
+      y: laneY[c.lane] ?? padTop,
+    };
+  }
+
+  const ancSet = selectedSha ? engine.getAncestors(selectedSha) : null;
+
+  // Group branch pointers by commit sha
+  const branchGroups = {};
+  for (const [bName, sha] of Object.entries(engine.branches)) {
+    if (!branchGroups[sha]) branchGroups[sha] = [];
+    branchGroups[sha].push(bName);
+  }
+
+  let svg = `
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#6e7681" />
+      </marker>
+      <marker id="arrow-hi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff" />
+      </marker>
+      <marker id="arrow-race" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#f85149" />
+      </marker>
+    </defs>
+  `;
+
+  // Swimlane guide lines & labels
+  lanes.forEach((l) => {
+    const y = laneY[l];
+    const color = laneColor(l);
+    svg += `<line x1="60" y1="${y}" x2="${width - 20}" y2="${y}" stroke="#21262d" stroke-width="1.5" />`;
+    svg += `<text x="16" y="${y + 4}" fill="${color}" font-family="var(--font-mono)" font-size="12" font-weight="700">${l}</text>`;
+  });
+
+  // Edges (parent -> child)
+  for (const c of engine.commits) {
+    const to = pos[c.sha];
+    c.parents.forEach((pSha, idx) => {
+      const from = pos[pSha];
+      if (!from) return;
+      const isMergeEdge = idx > 0;
+      const inAnc = ancSet ? (ancSet.has(c.sha) && ancSet.has(pSha)) : false;
+      const dimmed = ancSet && !inAnc;
+      const stroke = inAnc ? "#58a6ff" : (isMergeEdge ? "#bc8cff" : "#6e7681");
+      const opacity = dimmed ? 0.2 : 0.9;
+      const dx = (to.x - from.x) * 0.5;
+      const d = `M ${from.x + 15} ${from.y} C ${from.x + dx} ${from.y}, ${to.x - dx} ${to.y}, ${to.x - 17} ${to.y}`;
+      svg += `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${inAnc ? 2.5 : 1.8}" stroke-opacity="${opacity}" ${isMergeEdge ? 'stroke-dasharray="5 3"' : ""} marker-end="url(#${inAnc ? "arrow-hi" : "arrow"})" />`;
+    });
+
+    // Race conflict edges (from conflicting non-ancestor branch head to this commit)
+    for (const r of c.races) {
+      const from = pos[r.conflictSha];
+      if (!from) continue;
+      const midX = (from.x + to.x) / 2;
+      const midY = Math.min(from.y, to.y) - 34;
+      const d = `M ${from.x} ${from.y - 14} Q ${midX} ${midY}, ${to.x} ${to.y - 16}`;
+      svg += `<path class="race-edge" d="${d}" fill="none" stroke="#f85149" stroke-width="2.2" marker-end="url(#arrow-race)" />`;
+      svg += `<text x="${midX}" y="${midY - 4}" text-anchor="middle" fill="#ff7b72" font-family="var(--font-mono)" font-size="10.5" font-weight="700">⚡ ${r.type}</text>`;
+    }
+  }
+
+  // Commit nodes
+  for (const c of engine.commits) {
+    const { x, y } = pos[c.sha];
+    const hasRace = c.races.length > 0;
+    const isSelected = c.sha === selectedSha;
+    const inAnc = ancSet ? ancSet.has(c.sha) : false;
+    const dimmed = ancSet && !inAnc;
+    const fill = hasRace ? "#3d1418" : (isSelected ? "#1f3a5f" : "#161b22");
+    const stroke = hasRace ? "#f85149" : (isSelected || inAnc ? "#58a6ff" : laneColor(c.lane));
+
+    svg += `<g class="commit-node" data-sha="${c.sha}" style="cursor:pointer; opacity:${dimmed ? 0.25 : 1};">`;
+    svg += `<circle cx="${x}" cy="${y}" r="14" fill="${fill}" stroke="${stroke}" stroke-width="${isSelected || hasRace ? 3 : 2.2}" />`;
+    svg += `<text x="${x}" y="${y + 4}" text-anchor="middle" fill="#e6edf3" font-family="var(--font-mono)" font-size="10" font-weight="600">${c.step === 0 ? "0" : c.step}</text>`;
+
+    // Commit message below node
+    const shortMsg = c.message.length > 18 ? c.message.slice(0, 17) + "…" : c.message;
+    svg += `<text x="${x}" y="${y + 28}" text-anchor="middle" fill="#c9d1d9" font-family="var(--font-mono)" font-size="10.5">${shortMsg}</text>`;
+
+    // Branch pointer badges above node
+    const bList = branchGroups[c.sha] || [];
+    if (bList.length > 0) {
+      const badgeW = 36;
+      const gap = 4;
+      const totalW = bList.length * badgeW + (bList.length - 1) * gap;
+      let bx = x - totalW / 2;
+      const by = y - 34;
+      for (const bName of bList) {
+        let bg = "#1c2d42", fg = "#58a6ff", bd = "#388bfd";
+        if (engine.locks.includes(bName)) { bg = "#2b1f3d"; fg = "#bc8cff"; bd = "#8957e5"; }
+        else if (bName.startsWith("W_")) { bg = "#332510"; fg = "#d29922"; bd = "#9e6a03"; }
+        else if (bName.startsWith("R_")) { bg = "#102d33"; fg = "#39c5cf"; bd = "#1b7c83"; }
+        svg += `<rect x="${bx}" y="${by}" width="${badgeW}" height="16" rx="4" fill="${bg}" stroke="${bd}" stroke-width="1" />`;
+        svg += `<text x="${bx + badgeW / 2}" y="${by + 11.5}" text-anchor="middle" fill="${fg}" font-family="var(--font-mono)" font-size="10" font-weight="700">${bName}</text>`;
+        bx += badgeW + gap;
+      }
+    }
+    svg += `</g>`;
+  }
+
+  dagSvg.innerHTML = svg;
+
+  // Bind click events on commit nodes
+  dagSvg.querySelectorAll(".commit-node").forEach(el => {
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const sha = el.getAttribute("data-sha");
+      selectedSha = (selectedSha === sha) ? null : sha;
+      renderDAG();
+      renderInspector();
+    });
+  });
+}
+
+function renderAll() {
+  syncSelectors();
+  renderDAG();
+  renderVCTable();
+  renderGitLog();
+  renderInspector();
+  btnUndo.disabled = historyActions.length === 0;
+}
+
+// ============================================================================
+// Event Listeners
+// ============================================================================
+dagSvg.addEventListener("click", () => {
+  if (selectedSha) {
+    selectedSha = null;
+    renderDAG();
+    renderInspector();
+  }
+});
+
+document.querySelectorAll(".op-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const op = btn.getAttribute("data-op");
+    const t = selThread.value;
+    let target = null;
+    if (op === "acq" || op === "rel") target = selLock.value;
+    if (op === "read" || op === "write") target = selVar.value;
+    emitEvent(t, op, target);
+  });
+});
+
+document.getElementById("btn-add-thread").addEventListener("click", () => {
+  const next = `T${engine.threads.length + 1}`;
+  engine.addThread(next);
+  renderAll();
+});
+
+document.getElementById("btn-add-lock").addEventListener("click", () => {
+  const next = `L${engine.locks.length + 1}`;
+  engine.addLock(next);
+  renderAll();
+});
+
+document.getElementById("btn-add-var").addEventListener("click", () => {
+  const names = ["x", "y", "z", "w", "a", "b", "c"];
+  const next = names.find(n => !engine.vars.includes(n)) || `v${engine.vars.length + 1}`;
+  engine.addVar(next);
+  renderAll();
+});
+
+btnUndo.addEventListener("click", () => {
+  if (historyActions.length === 0) return;
+  historyActions.pop();
+  if (scenarioCursor > 0) scenarioCursor--;
+  replayHistory();
+  selectedSha = null;
+  renderAll();
+});
+
+document.getElementById("btn-reset").addEventListener("click", () => {
+  historyActions = [];
+  scenarioCursor = 0;
+  selectedSha = null;
+  engine.reset();
+  renderAll();
+});
+
+selScenario.addEventListener("change", () => {
+  activeScenarioKey = selScenario.value;
+  historyActions = [];
+  scenarioCursor = 0;
+  selectedSha = null;
+  engine.reset();
+  renderAll();
+});
+
+document.getElementById("btn-step-scenario").addEventListener("click", () => {
+  const steps = SCENARIOS[selScenario.value];
+  if (scenarioCursor >= steps.length) {
+    historyActions = [];
+    scenarioCursor = 0;
+    engine.reset();
+  }
+  const [t, op, target] = steps[scenarioCursor++];
+  emitEvent(t, op, target);
+});
+
+document.getElementById("btn-run-scenario").addEventListener("click", () => {
+  const steps = SCENARIOS[selScenario.value];
+  historyActions = [];
+  scenarioCursor = 0;
+  selectedSha = null;
+  engine.reset();
+  for (const [t, op, target] of steps) {
+    historyActions.push([t, op, target]);
+    engine.applyEvent(t, op, target);
+    scenarioCursor++;
+  }
+  renderAll();
+  dagScroll.scrollLeft = dagScroll.scrollWidth;
+  gitLog.scrollTop = gitLog.scrollHeight;
+});
+
+window.addEventListener("resize", renderDAG);
+
+// Initial render
+renderAll();
+</script>
+</body>
+</html>
