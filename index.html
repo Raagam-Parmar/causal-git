@@ -427,6 +427,7 @@
       <option value="ww_race">5. Write–Write Data Race</option>
       <option value="hb_empty_cs">6. Empty Critical Sections (HB vs CP)</option>
       <option value="cp_flag">7. Flag-Protected Access (CP)</option>
+      <option value="wcp_kmv">8. WCP vs CP (Kini, Mathur &amp; Viswanathan)</option>
     </select>
     <button id="btn-step-scenario" class="primary">Step Next</button>
     <button id="btn-run-scenario">Run All</button>
@@ -971,6 +972,19 @@ const SCENARIOS = {
       ["T2", "rel", "L1"],
       ["T2", "local", null],
       ["T2", "read", "y"],
+    ],
+  },
+  wcp_kmv: {
+    vars: ["x", "y"],
+    steps: [
+      ["T1", "write", "y"],
+      ["T1", "acq", "L1"],
+      ["T1", "write", "x"],
+      ["T1", "rel", "L1"],
+      ["T2", "acq", "L1"],
+      ["T2", "read", "y"],
+      ["T2", "read", "x"],
+      ["T2", "rel", "L1"],
     ],
   },
 };
