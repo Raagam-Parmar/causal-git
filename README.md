@@ -34,10 +34,6 @@ $$e \to f \iff \mathrm{VC}(e) \le \mathrm{VC}(f) \iff \texttt{git merge-base --i
   7. Flag-Protected Access (CP)
   8. WCP vs CP (Kini, Mathur & Viswanathan)
 
-## Usage
-
-No build step or server is required — open `index.html` directly in any modern browser, or host it via GitLab Pages (configured in `.gitlab-ci.yml`).
-
 ## LLM Disclosure
 
 This project's interactive visualizer (`index.html`), documentation (`README.md`), and GitLab CI configuration (`.gitlab-ci.yml`) were developed with the assistance of Large Language Models (LLMs), Gemini 4 Neon Low to be precise.
