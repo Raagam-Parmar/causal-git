@@ -582,24 +582,19 @@ class GitHBEngine {
     this.branches[`R_${name}`] = this.rootSha;
   }
 
-  // Exact graph reachability: git merge-base --is-ancestor anc desc
+  // Causal ancestry check: every thread commit reachable from ancSha is also reachable from descSha
+  // (equivalent to VC(anc) <= VC(desc), ignoring synthetic --no-ff commits on L/W_x/R_x lanes)
   isAncestor(ancSha, descSha) {
     if (ancSha === descSha) return true;
-    const visited = new Set([descSha]);
-    const stack = [descSha];
-    while (stack.length > 0) {
-      const cur = stack.pop();
-      const node = this.commitMap.get(cur);
-      if (!node) continue;
-      for (const p of node.parents) {
-        if (p === ancSha) return true;
-        if (!visited.has(p)) {
-          visited.add(p);
-          stack.push(p);
-        }
+    const ancSet = this.getAncestors(ancSha);
+    const descSet = this.getAncestors(descSha);
+    for (const sha of ancSet) {
+      const node = this.commitMap.get(sha);
+      if (node && this.threads.includes(node.lane) && !descSet.has(sha)) {
+        return false;
       }
     }
-    return false;
+    return true;
   }
 
   getAncestors(sha) {
@@ -734,22 +729,23 @@ class GitHBEngine {
       });
       this.branches[thread] = eventCommit.sha;
 
-      const ffOk = this.isAncestor(this.branches[target], this.branches[thread]);
       cmds.push({ cmd: `git checkout ${target}`, rc: 0 });
-      if (ffOk) {
-        cmds.push({
-          cmd: `git merge --ff-only ${thread}`,
-          rc: 0,
-          note: `Fast-forward ${target} → ${thread}`,
-        });
-      } else {
-        cmds.push({
-          cmd: `git reset --hard ${thread}`,
-          rc: 0,
-          note: `Set ${target} := ${thread}`,
-        });
-      }
-      this.branches[target] = eventCommit.sha;
+      cmds.push({
+        cmd: `git merge --no-ff ${thread} -m "${target} ← ${thread}"`,
+        rc: 0,
+        note: `Update ${target} on its own lane`,
+      });
+      const lCommit = this._addCommit({
+        parents: [this.branches[target], eventCommit.sha],
+        message: `${target} ← ${thread}`,
+        lane: target,
+        op: "merge_lock",
+        target,
+        vc: this.vcLocks[target],
+        races: [],
+        step,
+      });
+      this.branches[target] = lCommit.sha;
     } else if (op === "read") {
       const wBranch = `W_${target}`;
       const rBranch = `R_${target}`;
@@ -789,36 +785,23 @@ class GitHBEngine {
 
       // Rule 5 update: VC_rx := max(VC_rx, VC(e))
       this.vcReads[target] = this._maxVC(this.vcReads[target], this.vcThreads[thread]);
-      const tInR = this.isAncestor(this.branches[thread], this.branches[rBranch]);
-      const rInT = this.isAncestor(this.branches[rBranch], this.branches[thread]);
       cmds.push({ cmd: `git checkout ${rBranch}`, rc: 0 });
-      if (tInR) {
-        cmds.push({ cmd: `git merge ${thread}`, rc: 0, note: "Already up to date" });
-      } else if (rInT) {
-        cmds.push({
-          cmd: `git merge --ff-only ${thread}`,
-          rc: 0,
-          note: `Fast-forward ${rBranch} → ${thread}`,
-        });
-        this.branches[rBranch] = eventCommit.sha;
-      } else {
-        cmds.push({
-          cmd: `git merge --no-ff ${thread} -m "${rBranch}: join ${thread}"`,
-          rc: 0,
-          note: `Join concurrent read into ${rBranch}`,
-        });
-        const rMerge = this._addCommit({
-          parents: [this.branches[rBranch], this.branches[thread]],
-          message: `${rBranch} ⊔ ${thread}`,
-          lane: rBranch,
-          op: "merge_read",
-          target,
-          vc: this.vcReads[target],
-          races: [],
-          step,
-        });
-        this.branches[rBranch] = rMerge.sha;
-      }
+      cmds.push({
+        cmd: `git merge --no-ff ${thread} -m "${rBranch} ⊔ ${thread}"`,
+        rc: 0,
+        note: `Update ${rBranch} on its own lane`,
+      });
+      const rMerge = this._addCommit({
+        parents: [this.branches[rBranch], this.branches[thread]],
+        message: `${rBranch} ⊔ ${thread}`,
+        lane: rBranch,
+        op: "merge_read",
+        target,
+        vc: this.vcReads[target],
+        races: [],
+        step,
+      });
+      this.branches[rBranch] = rMerge.sha;
     } else if (op === "write") {
       const wBranch = `W_${target}`;
       const rBranch = `R_${target}`;
@@ -874,33 +857,23 @@ class GitHBEngine {
 
       // Rule 6 update: VC_wx := max(VC_wx, VC(e))
       this.vcWrites[target] = this._maxVC(this.vcWrites[target], this.vcThreads[thread]);
-      const wInT = this.isAncestor(this.branches[wBranch], this.branches[thread]);
       cmds.push({ cmd: `git checkout ${wBranch}`, rc: 0 });
-      if (wInT) {
-        cmds.push({
-          cmd: `git merge --ff-only ${thread}`,
-          rc: 0,
-          note: `Fast-forward ${wBranch} → ${thread}`,
-        });
-        this.branches[wBranch] = eventCommit.sha;
-      } else {
-        cmds.push({
-          cmd: `git merge --no-ff ${thread} -m "${wBranch}: join ${thread}"`,
-          rc: 0,
-          note: `Join concurrent write into ${wBranch}`,
-        });
-        const wMerge = this._addCommit({
-          parents: [this.branches[wBranch], this.branches[thread]],
-          message: `${wBranch} ⊔ ${thread}`,
-          lane: wBranch,
-          op: "merge_write",
-          target,
-          vc: this.vcWrites[target],
-          races: [],
-          step,
-        });
-        this.branches[wBranch] = wMerge.sha;
-      }
+      cmds.push({
+        cmd: `git merge --no-ff ${thread} -m "${wBranch} ⊔ ${thread}"`,
+        rc: 0,
+        note: `Update ${wBranch} on its own lane`,
+      });
+      const wMerge = this._addCommit({
+        parents: [this.branches[wBranch], this.branches[thread]],
+        message: `${wBranch} ⊔ ${thread}`,
+        lane: wBranch,
+        op: "merge_write",
+        target,
+        vc: this.vcWrites[target],
+        races: [],
+        step,
+      });
+      this.branches[wBranch] = wMerge.sha;
     }
 
     const entry = {
