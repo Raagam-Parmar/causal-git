@@ -426,6 +426,7 @@
       <option value="octopus_safe">4. Synced Concurrent Reads + Write</option>
       <option value="ww_race">5. Write–Write Data Race</option>
       <option value="hb_empty_cs">6. Empty Critical Sections (HB vs CP)</option>
+      <option value="cp_flag">7. Flag-Protected Access (CP)</option>
     </select>
     <button id="btn-step-scenario" class="primary">Step Next</button>
     <button id="btn-run-scenario">Run All</button>
@@ -955,6 +956,20 @@ const SCENARIOS = {
       ["T1", "rel", "L1"],
       ["T2", "acq", "L1"],
       ["T2", "rel", "L1"],
+      ["T2", "read", "y"],
+    ],
+  },
+  cp_flag: {
+    vars: ["y", "flag"],
+    steps: [
+      ["T1", "write", "y"],
+      ["T1", "acq", "L1"],
+      ["T1", "write", "flag"],
+      ["T1", "rel", "L1"],
+      ["T2", "acq", "L1"],
+      ["T2", "read", "flag"],
+      ["T2", "rel", "L1"],
+      ["T2", "local", null],
       ["T2", "read", "y"],
     ],
   },
