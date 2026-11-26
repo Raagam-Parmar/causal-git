@@ -508,6 +508,26 @@ class GitHBEngine {
     return { ...vc };
   }
 
+  _initBranch(name) {
+    const sha = this._hash(`init-${name}-0`);
+    const commit = {
+      sha,
+      parents: [],
+      message: `${name}: init`,
+      lane: name,
+      op: "init",
+      target: null,
+      vc: this._zeroVC(),
+      races: [],
+      step: 0,
+      col: 0,
+    };
+    this.commits.push(commit);
+    this.commitMap.set(sha, commit);
+    this.branches[name] = sha;
+    return sha;
+  }
+
   reset(threads = ["T1", "T2"], locks = ["L1"], vars = ["x"]) {
     this.threads = [...threads];
     this.locks = [...locks];
@@ -522,36 +542,19 @@ class GitHBEngine {
     this.events = [];
     this.prevVCs = {};
 
-    const rootSha = this._hash("root-init-0");
-    const rootCommit = {
-      sha: rootSha,
-      parents: [],
-      message: "init (all clocks = 0)",
-      lane: "init",
-      op: "init",
-      target: null,
-      vc: this._zeroVC(),
-      races: [],
-      step: 0,
-      col: 0,
-    };
-    this.commits.push(rootCommit);
-    this.commitMap.set(rootSha, rootCommit);
-    this.rootSha = rootSha;
-
     for (const t of this.threads) {
       this.vcThreads[t] = this._zeroVC();
-      this.branches[t] = rootSha;
+      this._initBranch(t);
     }
     for (const l of this.locks) {
       this.vcLocks[l] = this._zeroVC();
-      this.branches[l] = rootSha;
+      this._initBranch(l);
     }
     for (const v of this.vars) {
       this.vcWrites[v] = this._zeroVC();
       this.vcReads[v] = this._zeroVC();
-      this.branches[`W_${v}`] = rootSha;
-      this.branches[`R_${v}`] = rootSha;
+      this._initBranch(`W_${v}`);
+      this._initBranch(`R_${v}`);
     }
     this.prevVCs = this.getAllVCs();
   }
@@ -563,14 +566,14 @@ class GitHBEngine {
       for (const k of Object.keys(d)) d[k][name] = 0;
     }
     this.vcThreads[name] = this._zeroVC();
-    this.branches[name] = this.rootSha;
+    this._initBranch(name);
   }
 
   addLock(name) {
     if (!name || this.locks.includes(name)) return;
     this.locks.push(name);
     this.vcLocks[name] = this._zeroVC();
-    this.branches[name] = this.rootSha;
+    this._initBranch(name);
   }
 
   addVar(name) {
@@ -578,19 +581,19 @@ class GitHBEngine {
     this.vars.push(name);
     this.vcWrites[name] = this._zeroVC();
     this.vcReads[name] = this._zeroVC();
-    this.branches[`W_${name}`] = this.rootSha;
-    this.branches[`R_${name}`] = this.rootSha;
+    this._initBranch(`W_${name}`);
+    this._initBranch(`R_${name}`);
   }
 
-  // Causal ancestry check: every thread commit reachable from ancSha is also reachable from descSha
-  // (equivalent to VC(anc) <= VC(desc), ignoring synthetic --no-ff commits on L/W_x/R_x lanes)
+  // Causal ancestry check: every thread event commit (step > 0) reachable from ancSha
+  // is also reachable from descSha (equivalent to VC(anc) <= VC(desc))
   isAncestor(ancSha, descSha) {
     if (ancSha === descSha) return true;
     const ancSet = this.getAncestors(ancSha);
     const descSet = this.getAncestors(descSha);
     for (const sha of ancSet) {
       const node = this.commitMap.get(sha);
-      if (node && this.threads.includes(node.lane) && !descSet.has(sha)) {
+      if (node && node.step > 0 && this.threads.includes(node.lane) && !descSet.has(sha)) {
         return false;
       }
     }
@@ -1127,9 +1130,8 @@ function renderInspector() {
 }
 
 function renderDAG() {
-  // Always show init + all branches as dedicated swimlanes
+  // Always show all branches on their own dedicated swimlanes
   const lanes = [
-    "init",
     ...engine.threads,
     ...engine.locks,
     ...engine.vars.flatMap(v => [`W_${v}`, `R_${v}`]),
