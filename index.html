@@ -1015,6 +1015,7 @@ function pillClass(name) {
 
 function laneColor(lane) {
   if (lane === "init") return "#8b949e";
+  if (engine.locks.includes(lane)) return "#bc8cff";
   if (lane.startsWith("R_")) return "#39c5cf";
   if (lane.startsWith("W_")) return "#d29922";
   const palette = ["#58a6ff", "#3fb950", "#f778ba", "#bc8cff", "#ffa657"];
@@ -1099,18 +1100,17 @@ function renderInspector() {
 }
 
 function renderDAG() {
-  // Build ordered lanes: threads first, then any active R_x / W_x merge lanes
-  const lanes = [...engine.threads];
-  for (const c of engine.commits) {
-    if (c.lane !== "init" && !lanes.includes(c.lane)) {
-      lanes.push(c.lane);
-    }
-  }
 
   const colSpacing = 128;
   const rowSpacing = 82;
   const padLeft = 90;
   const padTop = 58;
+  // Always show all branches as swimlanes: threads, locks, and W_x / R_x for each var
+  const lanes = [
+    ...engine.threads,
+    ...engine.locks,
+    ...engine.vars.flatMap(v => [`W_${v}`, `R_${v}`]),
+  ];
 
   const maxCol = engine.commits.reduce((m, c) => Math.max(m, c.col), 0);
   const width = Math.max(dagScroll.clientWidth - 4, padLeft + (maxCol + 1) * colSpacing + 140);
