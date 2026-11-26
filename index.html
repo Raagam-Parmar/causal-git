@@ -425,6 +425,7 @@
       <option value="octopus_race">3. Concurrent Reads + Write Race (Octopus)</option>
       <option value="octopus_safe">4. Synced Concurrent Reads + Write</option>
       <option value="ww_race">5. Write–Write Data Race</option>
+      <option value="hb_empty_cs">6. Empty Critical Sections (HB vs CP)</option>
     </select>
     <button id="btn-step-scenario" class="primary">Step Next</button>
     <button id="btn-run-scenario">Run All</button>
@@ -946,7 +947,31 @@ const SCENARIOS = {
     ["T1", "write", "x"],
     ["T2", "write", "x"],
   ],
+  hb_empty_cs: {
+    vars: ["y"],
+    steps: [
+      ["T1", "write", "y"],
+      ["T1", "acq", "L1"],
+      ["T1", "rel", "L1"],
+      ["T2", "acq", "L1"],
+      ["T2", "rel", "L1"],
+      ["T2", "read", "y"],
+    ],
+  },
 };
+
+function getScenarioConfig(key) {
+  const s = SCENARIOS[key];
+  if (Array.isArray(s)) {
+    return { threads: ["T1", "T2"], locks: ["L1"], vars: ["x"], steps: s };
+  }
+  return {
+    threads: s.threads || ["T1", "T2"],
+    locks: s.locks || ["L1"],
+    vars: s.vars || ["x"],
+    steps: s.steps,
+  };
+}
 
 // ============================================================================
 // App State & UI Rendering
@@ -1314,31 +1339,32 @@ document.getElementById("btn-reset").addEventListener("click", () => {
 
 selScenario.addEventListener("change", () => {
   activeScenarioKey = selScenario.value;
+  const cfg = getScenarioConfig(activeScenarioKey);
   historyActions = [];
   scenarioCursor = 0;
   selectedSha = null;
-  engine.reset();
+  engine.reset(cfg.threads, cfg.locks, cfg.vars);
   renderAll();
 });
 
 document.getElementById("btn-step-scenario").addEventListener("click", () => {
-  const steps = SCENARIOS[selScenario.value];
-  if (scenarioCursor >= steps.length) {
+  const cfg = getScenarioConfig(selScenario.value);
+  if (scenarioCursor === 0 || scenarioCursor >= cfg.steps.length) {
     historyActions = [];
     scenarioCursor = 0;
-    engine.reset();
+    engine.reset(cfg.threads, cfg.locks, cfg.vars);
   }
-  const [t, op, target] = steps[scenarioCursor++];
+  const [t, op, target] = cfg.steps[scenarioCursor++];
   emitEvent(t, op, target);
 });
 
 document.getElementById("btn-run-scenario").addEventListener("click", () => {
-  const steps = SCENARIOS[selScenario.value];
+  const cfg = getScenarioConfig(selScenario.value);
   historyActions = [];
   scenarioCursor = 0;
   selectedSha = null;
-  engine.reset();
-  for (const [t, op, target] of steps) {
+  engine.reset(cfg.threads, cfg.locks, cfg.vars);
+  for (const [t, op, target] of cfg.steps) {
     historyActions.push([t, op, target]);
     engine.applyEvent(t, op, target);
     scenarioCursor++;
